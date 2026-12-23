@@ -37,8 +37,8 @@ jobs:
       - name: Validate PR delta with SimpleSfCLI
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          SF_USERNAME: ${{ vars.SF_USERNAME }}
-          SF_CLIENT_ID: ${{ vars.DEV_CLIENT_ID }}
+          SF_USERNAME: ${{ secrets.SF_USERNAME }}
+          SF_CLIENT_ID: ${{ secrets.DEV_CLIENT_ID }}
           SF_JWT_KEY: ${{ secrets.SIMPLECLI_KEY }}
         run: |
           BASE_COMMIT=$(git merge-base "$BASE_SHA" HEAD)
