@@ -1,4 +1,5 @@
 <apex:page >
+    <!-- Demo Video 1: SF CLI + SGD vs SimpleSfCLI -->
     <title>Example of Twitter Bootstrap 3 Accordion</title>
     <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.1/css/bootstrap.min.css" />
     <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.1/css/bootstrap-theme.min.css" />
