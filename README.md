@@ -30,8 +30,11 @@ Ready to start developing? The [Get Started with Salesforce DX](https://develope
 
 ## Common Salesforce CLI Commands
 
-For the paired GitHub Actions workflows using SimpleSfCLI and sfdx-hardis, see
-[Salesforce deployment comparison setup](docs/salesforce-deployment-comparison.md).
+For side-by-side PR delta validation workflows, see:
+
+- [SF CLI + sfdx-git-delta](.github/workflows/validate-sf-cli-sgd.yml)
+- [SimpleSfCLI](.github/workflows/validate-simplesfcli.yml)
+- [sfdx-hardis](.github/workflows/validate-sfdx-hardis.yml)
 
 Here are common CLI commands that you'll use the most:
 

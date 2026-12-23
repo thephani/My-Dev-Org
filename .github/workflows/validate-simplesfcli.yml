@@ -1,0 +1,64 @@
+name: SimpleSfCLI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  SF_ENVIRONMENT: ${{ vars.SF_ENVIRONMENT || 'PRODUCTION' }}
+
+jobs:
+  validate:
+    name: Validate PR Delta (SimpleSfCLI)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate PR delta with SimpleSfCLI
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SF_USERNAME: ${{ vars.SF_USERNAME }}
+          SF_CLIENT_ID: ${{ vars.DEV_CLIENT_ID }}
+          SF_JWT_KEY: ${{ secrets.SIMPLECLI_KEY }}
+        run: |
+          BASE_COMMIT=$(git merge-base "$BASE_SHA" HEAD)
+          if git diff --quiet "$BASE_COMMIT" HEAD -- force-app/main/default; then
+            echo "No Salesforce metadata changes to validate."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$SF_JWT_KEY" > "$RUNNER_TEMP/server.key"
+          npx --yes simple-sf-cli@latest \
+            --username "$SF_USERNAME" \
+            --clientId "$SF_CLIENT_ID" \
+            --privateKey "$RUNNER_TEMP/server.key" \
+            --env "$SF_ENVIRONMENT" \
+            --source force-app/main/default \
+            --baseBranch "$BASE_COMMIT" \
+            --targetBranch HEAD \
+            --testLevel NoTestRun \
+            --validateOnly
+
+      - name: Clean up credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/server.key"

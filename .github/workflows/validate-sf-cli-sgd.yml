@@ -1,0 +1,110 @@
+name: SF CLI + sfdx-git-delta
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  SF_ENVIRONMENT: ${{ vars.SF_ENVIRONMENT || 'PRODUCTION' }}
+  SF_DISABLE_TELEMETRY: 'true'
+  SF_DISABLE_AUTOUPDATE: 'true'
+
+jobs:
+  validate:
+    name: Validate PR Delta (SF CLI + SGD)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Salesforce CLI
+        run: npm install --global @salesforce/cli
+
+      - name: Install sfdx-git-delta plugin
+        run: printf 'y\n' | sf plugins install sfdx-git-delta
+
+      - name: Generate delta package (SGD)
+        id: delta
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BASE_COMMIT=$(git merge-base "$BASE_SHA" HEAD)
+          mkdir -p "$RUNNER_TEMP/sgd-delta"
+          sf sgd source delta \
+            --from "$BASE_COMMIT" \
+            --to HEAD \
+            --source-dir force-app \
+            --output-dir "$RUNNER_TEMP/sgd-delta"
+          echo "=== Generated package.xml ==="
+          cat "$RUNNER_TEMP/sgd-delta/package/package.xml"
+          if grep -q '<members>' \
+            "$RUNNER_TEMP/sgd-delta/package/package.xml" \
+            "$RUNNER_TEMP/sgd-delta/destructiveChanges/destructiveChanges.xml"; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Salesforce metadata changes to validate."
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate to Salesforce Org
+        if: steps.delta.outputs.has_changes == 'true'
+        env:
+          SF_USERNAME: ${{ vars.SF_USERNAME }}
+          SF_CLIENT_ID: ${{ vars.DEV_CLIENT_ID }}
+          SF_JWT_KEY: ${{ secrets.SIMPLECLI_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SF_JWT_KEY" > "$RUNNER_TEMP/server.key"
+          LOGIN_URL="https://login.salesforce.com"
+          if [[ "$SF_ENVIRONMENT" == "SANDBOX" ]]; then
+            LOGIN_URL="https://test.salesforce.com"
+          fi
+          sf org login jwt \
+            --username "$SF_USERNAME" \
+            --client-id "$SF_CLIENT_ID" \
+            --jwt-key-file "$RUNNER_TEMP/server.key" \
+            --instance-url "$LOGIN_URL" \
+            --alias target-org
+
+      - name: Validate delta changes (dry-run)
+        if: steps.delta.outputs.has_changes == 'true'
+        run: |
+          ARGS=(
+            project deploy start
+            --manifest "$RUNNER_TEMP/sgd-delta/package/package.xml"
+            --target-org target-org
+            --test-level NoTestRun
+            --dry-run
+            --wait 30
+          )
+          if grep -q '<members>' "$RUNNER_TEMP/sgd-delta/destructiveChanges/destructiveChanges.xml"; then
+            ARGS+=(--post-destructive-changes "$RUNNER_TEMP/sgd-delta/destructiveChanges/destructiveChanges.xml")
+          fi
+          sf "${ARGS[@]}"
+
+      - name: Clean up credentials
+        if: always()
+        run: |
+          if command -v sf > /dev/null; then
+            sf org logout --target-org target-org --no-prompt > /dev/null 2>&1 || true
+          fi
+          rm -f "$RUNNER_TEMP/server.key"
